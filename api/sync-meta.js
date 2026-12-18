@@ -2,7 +2,7 @@
 // account and writes it to Supabase. Triggered by Vercel Cron (see vercel.json).
 //
 // Per workspace it:
-//   1. Reads last-30-day ad-level insights (spend, impressions, outbound clicks, actions).
+//   1. Reads ad-level insights for the last 30 days including today (spend, impressions, outbound clicks, actions).
 //   2. Reads each ad's real delivery status and creation time.
 //   3. Matches ads to existing ad_creatives rows (by meta_ad_id, else claims a manually
 //      created row with the same asset code) so nothing is duplicated, then writes them.
@@ -137,9 +137,11 @@ export async function syncWorkspace(db, ws, token) {
   // Day-by-day window: the last DAILY_DAYS days up to and including today (account time zone).
   const dailyUntil = now.slice(0, 10);
   const dailySince = new Date(Date.now() - (DAILY_DAYS - 1) * 86400000).toISOString().slice(0, 10);
+  // Ad totals: the last 30 days including today (Meta's last_30d preset leaves today out).
+  const windowSince = new Date(Date.now() - 29 * 86400000).toISOString().slice(0, 10);
 
   const [insights, daily, ads, existingRes, firstTopupRes] = await Promise.all([
-    graphGetAll(`${act}/insights`, { level: 'ad', date_preset: 'last_30d', fields: INSIGHT_FIELDS }, token),
+    graphGetAll(`${act}/insights`, { level: 'ad', time_range: JSON.stringify({ since: windowSince, until: dailyUntil }), fields: INSIGHT_FIELDS }, token),
     graphGetAll(
       `${act}/insights`,
       {
