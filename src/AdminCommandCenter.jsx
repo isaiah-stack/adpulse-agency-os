@@ -61,6 +61,11 @@ import {
   deleteWorkspace,
   importWorkspaces
 } from './lib/dataService';
+import { supabase } from './lib/supabase';
+
+// Meta ad account IDs are numeric; accept a pasted "act_" prefix and spaces.
+const cleanAdAccountId = (value) => String(value || '').trim().replace(/^act_/i, '').replace(/\s+/g, '');
+const isValidAdAccountId = (value) => /^\d{5,20}$/.test(value);
 
 // ============================================================================
 // SCHEMA VERSION, STORAGE & DOMAIN CONSTANTS
@@ -662,6 +667,8 @@ export default function AdminCommandCenter({ remote = false, profile = null, onS
   const navGroups = useMemo(() => (remote ? [...NAV_GROUPS, ADMIN_NAV_GROUP] : NAV_GROUPS), [remote]);
   const [toast, setToast] = useState(null);
   const fileInputRef = useRef(null);
+  const [acctDraft, setAcctDraft] = useState(null); // null = not editing the ad account ID
+  const [syncing, setSyncing] = useState(false);
 
   const loadRemote = async () => {
     try {
@@ -737,6 +744,48 @@ export default function AdminCommandCenter({ remote = false, profile = null, onS
         showToast(`Save failed: ${err.message || 'Supabase error'}. Reloading.`, 'alert');
         loadRemote();
       });
+    }
+  };
+
+  const saveAdAccountId = (e) => {
+    e?.preventDefault();
+    const id = cleanAdAccountId(acctDraft);
+    if (!isValidAdAccountId(id)) {
+      showToast('Enter the numeric Meta ad account ID (5-20 digits).', 'alert');
+      return;
+    }
+    if (id !== cleanAdAccountId(activeClient.metaAccountId)) {
+      updateActiveClient({ metaAccountId: id });
+      showToast(remote ? `Ad account set to ${id}. Press Sync now to pull its figures.` : `Ad account set to ${id}.`);
+    }
+    setAcctDraft(null);
+  };
+
+  // Admin "Sync now": runs /api/sync-meta for the active workspace, then reloads.
+  const handleSyncNow = async () => {
+    if (!remote || !activeClient || syncing) return;
+    setSyncing(true);
+    try {
+      const { data } = await supabase.auth.getSession();
+      const resp = await fetch('/api/sync-meta', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${data.session?.access_token || ''}`
+        },
+        body: JSON.stringify({ workspaceId: activeClient.id })
+      });
+      const body = await resp.json().catch(() => ({}));
+      const result = body.results?.[0];
+      if (!resp.ok || !result?.ok) {
+        throw new Error(result?.error || body.error || `Sync failed (${resp.status})`);
+      }
+      await loadRemote();
+      showToast(`Synced from Meta: ${result.updated + result.inserted} ad(s) updated.`);
+    } catch (err) {
+      showToast(`Meta sync failed: ${err.message}`, 'alert');
+    } finally {
+      setSyncing(false);
     }
   };
 
@@ -1254,9 +1303,43 @@ export default function AdminCommandCenter({ remote = false, profile = null, onS
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
-            <span className="hidden md:inline-flex items-center px-2.5 py-1 rounded-md bg-[#F1F5F9] border border-[#E2E8F0] font-mono text-[11px] text-[#334155] tabular-nums">
-              ACT {activeClient.metaAccountId}
-            </span>
+            {acctDraft === null ? (
+              <button
+                type="button"
+                onClick={() => setAcctDraft(activeClient.metaAccountId || '')}
+                className="hidden md:inline-flex items-center px-2.5 py-1 rounded-md bg-[#F1F5F9] border border-[#E2E8F0] hover:border-slate-400 font-mono text-[11px] text-[#334155] tabular-nums cursor-pointer"
+                title="Edit the Meta ad account ID for this workspace"
+              >
+                ACT {activeClient.metaAccountId || 'not set'}
+              </button>
+            ) : (
+              <form onSubmit={saveAdAccountId} className="hidden md:inline-flex items-center gap-1">
+                <input
+                  autoFocus
+                  value={acctDraft}
+                  onChange={(e) => setAcctDraft(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Escape' && setAcctDraft(null)}
+                  placeholder="Meta ad account ID"
+                  aria-label="Meta ad account ID"
+                  inputMode="numeric"
+                  className="w-44 px-2 py-1 rounded-md bg-white border border-[#0F172A] font-mono text-[11px] text-[#0F172A] tabular-nums focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  className="px-2 py-1 rounded-md bg-[#0F172A] text-white text-[11px] font-medium cursor-pointer"
+                >
+                  Save
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAcctDraft(null)}
+                  className="p-1 rounded-md text-[#64748B] hover:text-[#0F172A] cursor-pointer"
+                  aria-label="Cancel editing the ad account ID"
+                >
+                  <X className="w-3.5 h-3.5" strokeWidth={1.75} />
+                </button>
+              </form>
+            )}
             <span className="hidden sm:inline-flex">
               <StatusBadge tone="neutral">{activeClient.currentPhase}</StatusBadge>
             </span>
@@ -1272,6 +1355,18 @@ export default function AdminCommandCenter({ remote = false, profile = null, onS
                     })
                   : 'pending'}
               </span>
+            )}
+            {remote && (
+              <button
+                type="button"
+                onClick={handleSyncNow}
+                disabled={syncing || !activeClient.metaAccountId}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E5E7EB] bg-white hover:border-slate-300 text-[#334155] text-xs font-medium transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
+                title={activeClient.metaAccountId ? 'Pull the latest figures from Meta now' : 'Set the Meta ad account ID first'}
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} strokeWidth={1.75} />
+                <span className="hidden sm:inline">{syncing ? 'Syncing…' : 'Sync now'}</span>
+              </button>
             )}
             <button
               onClick={() => setIsPreviewingPortal(true)}
@@ -1500,7 +1595,7 @@ function FinancialSummaryView({ client, analytics, onNavigate }) {
         <div className="card-surface rounded-xl p-5">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
-              Live LTGP : CAC Ratio
+              Projected LTGP : CAC Ratio
             </span>
             <Award className="w-4 h-4 text-[#64748B]" strokeWidth={1.75} />
           </div>
@@ -2052,11 +2147,16 @@ function UnitEconomicsView({
   showToast
 }) {
   const { economics, currency, currentPhase, topUps } = client;
-  const [newTopUp, setNewTopUp] = useState({
+  const todayLocal = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+  const [newTopUp, setNewTopUp] = useState(() => ({
     grossAmount: 3500,
     method: 'M-Pesa Prepaid',
+    date: todayLocal(),
     note: ''
-  });
+  }));
 
   const isScalable = analytics.projectedLtgpCac >= 3.0;
   const safeReinvestLow = Math.round(analytics.totalDepositsCollected * 0.185);
@@ -2073,9 +2173,14 @@ function UnitEconomicsView({
       showToast('Enter a valid gross top-up amount.', 'alert');
       return;
     }
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(newTopUp.date || '') ? newTopUp.date : todayLocal();
+    if (date > todayLocal()) {
+      showToast('The payment date cannot be in the future.', 'alert');
+      return;
+    }
     const entry = {
       id: `tu-${Date.now()}`,
-      date: new Date().toISOString().slice(0, 10),
+      date,
       method: newTopUp.method,
       grossAmount: gross,
       note: newTopUp.note.trim() || 'Prepaid ad balance top-up'
@@ -2385,7 +2490,17 @@ function UnitEconomicsView({
               className="w-full bg-white border border-[#E5E7EB] rounded-lg px-3 py-2 text-xs font-mono tabular-nums text-[#0F172A] focus:outline-none focus:border-[#0F172A]"
             />
           </div>
-          <div className="sm:col-span-3">
+          <div className="sm:col-span-2">
+            <label className="block text-[11px] font-medium text-[#475569] mb-1">Date Paid</label>
+            <input
+              type="date"
+              value={newTopUp.date}
+              max={todayLocal()}
+              onChange={(e) => setNewTopUp({ ...newTopUp, date: e.target.value })}
+              className="w-full bg-white border border-[#E5E7EB] rounded-lg px-3 py-2 text-xs font-mono tabular-nums text-[#0F172A] focus:outline-none focus:border-[#0F172A]"
+            />
+          </div>
+          <div className="sm:col-span-2">
             <label className="block text-[11px] font-medium text-[#475569] mb-1">Payment Method</label>
             <select
               value={newTopUp.method}
@@ -2396,7 +2511,7 @@ function UnitEconomicsView({
               <option value="Visa / Mastercard">Visa / Mastercard</option>
             </select>
           </div>
-          <div className="sm:col-span-4">
+          <div className="sm:col-span-3">
             <label className="block text-[11px] font-medium text-[#64748B] mb-1 tabular-nums">
               Net Usable: {formatMoney((Number(newTopUp.grossAmount) || 0) / (1 + economics.vatRate / 100), currency, 2)}
             </label>
@@ -3898,10 +4013,14 @@ function CaseStudyReportView({ client, analytics, showToast }) {
   const [copied, setCopied] = useState(false);
   const [reportDate] = useState(() => new Date().toISOString().slice(0, 10));
 
+  // A creative only "wins" once it has produced at least one lead.
   const winningCreative = useMemo(() => {
     const sorted = [...creatives].sort((a, b) => (Number(b.leads) || 0) - (Number(a.leads) || 0));
-    return sorted[0] || null;
+    return sorted[0] && Number(sorted[0].leads) > 0 ? sorted[0] : null;
   }, [creatives]);
+  const ratioText = analytics.hasVerifiedRatio
+    ? `${formatDec(analytics.verifiedLtgpCac, 1)} : 1`
+    : 'Not enough data yet (needs spend and a paid booking)';
 
   const pitchSummaryText = `PAID ACQUISITION PERFORMANCE REPORT — ${client.name.toUpperCase()}
 Core Offer: ${client.coreOffer}
@@ -3914,7 +4033,7 @@ VERIFIED FINANCIAL SUMMARY (CUSTOMER PII REDACTED):
 - Verified Gross Revenue: ${formatMoney(analytics.actualGrossRevenue, currency)}
 - Verified Gross Profit (${client.economics.grossMarginPct}% margin): ${formatMoney(analytics.actualGrossProfit, currency)}
 - Verified Cash ROAS: ${formatDec(analytics.verifiedRoas, 1)}x
-- Verified LTGP:CAC Ratio: ${formatDec(analytics.verifiedLtgpCac, 1)} : 1
+- Verified LTGP:CAC Ratio: ${ratioText}
 - Top Performing Creative Asset: ${winningCreative ? `${winningCreative.assetId} (${winningCreative.adName})` : 'In Testing'}
 
 Attribution Stack: Meta Pixel + PostHog UTMs + SHA-256 Offline CAPI Dataset.`;
@@ -3973,14 +4092,24 @@ Attribution Stack: Meta Pixel + PostHog UTMs + SHA-256 Offline CAPI Dataset.`;
             </div>
           </div>
 
-          <div className="bg-[#ECFDF5] border border-[#A7F3D0] rounded-lg p-4">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-[#065F46]">
-              Verified LTGP : CAC
+          {analytics.hasVerifiedRatio ? (
+            <div className="bg-[#ECFDF5] border border-[#A7F3D0] rounded-lg p-4">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-[#065F46]">
+                Verified LTGP : CAC
+              </div>
+              <div className="text-xl font-semibold font-mono tabular-nums text-[#065F46] mt-1.5">
+                {formatDec(analytics.verifiedLtgpCac, 1)} : 1
+              </div>
             </div>
-            <div className="text-xl font-semibold font-mono tabular-nums text-[#065F46] mt-1.5">
-              {formatDec(analytics.verifiedLtgpCac, 1)} : 1
+          ) : (
+            <div className="bg-[#F7F8FA] border border-[#E5E7EB] rounded-lg p-4">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
+                Verified LTGP : CAC
+              </div>
+              <div className="text-sm font-semibold text-[#64748B] mt-2">Not enough data yet</div>
+              <div className="text-[11px] text-[#64748B] mt-0.5">Needs ad spend and a paid booking</div>
             </div>
-          </div>
+          )}
 
           <div className="bg-[#F7F8FA] border border-[#E5E7EB] rounded-lg p-4">
             <div className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
@@ -4005,10 +4134,12 @@ Attribution Stack: Meta Pixel + PostHog UTMs + SHA-256 Offline CAPI Dataset.`;
               Top Winning Asset
             </div>
             <div className="text-xs font-semibold font-mono text-[#0F172A] mt-2 truncate">
-              {winningCreative ? winningCreative.adName : 'N/A'}
+              {winningCreative ? winningCreative.adName : 'In testing'}
             </div>
             <div className="text-[11px] text-[#64748B] mt-0.5 tabular-nums">
-              {winningCreative ? `${winningCreative.leads} verified leads` : ''}
+              {winningCreative
+                ? `${winningCreative.leads} ${Number(winningCreative.leads) === 1 ? 'lead' : 'leads'}`
+                : 'No leads yet'}
             </div>
           </div>
         </div>

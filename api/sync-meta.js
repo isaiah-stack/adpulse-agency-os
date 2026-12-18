@@ -98,12 +98,24 @@ export async function resolveFxRate(ws, from, to, fetchImpl = fetch) {
   }
 }
 
-function authorized(req) {
+function isCron(req) {
   const secret = process.env.CRON_SECRET;
   if (!secret) return false; // fail closed: the endpoint is never public
   const expected = Buffer.from(`Bearer ${secret}`);
   const given = Buffer.from(String(req.headers.authorization || ''));
   return given.length === expected.length && timingSafeEqual(given, expected);
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// "Sync now" from the admin UI: the caller's Supabase access token must belong to an admin.
+async function isAdminCaller(db, req) {
+  const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  if (!token) return false;
+  const { data, error } = await db.auth.getUser(token);
+  if (error || !data?.user) return false;
+  const { data: profile } = await db.from('profiles').select('role').eq('id', data.user.id).maybeSingle();
+  return profile?.role === 'admin';
 }
 
 export async function syncWorkspace(db, ws, token) {
@@ -231,27 +243,44 @@ export default async function handler(req, res) {
   if (!process.env.CRON_SECRET) {
     return res.status(500).json({ error: 'CRON_SECRET is not configured; refusing to run.' });
   }
-  if (!authorized(req)) {
-    return res.status(401).json({ error: 'Unauthorized' });
-  }
 
   const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!supabaseUrl || !serviceKey) {
+    return res.status(500).json({ error: 'Missing SUPABASE_URL/VITE_SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY' });
+  }
+  const db = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } });
+
+  // Vercel Cron (GET, CRON_SECRET) syncs every workspace; an admin (POST, Supabase token)
+  // may sync one workspace on demand.
+  const cron = isCron(req);
+  if (!cron) {
+    if (req.method !== 'POST') return res.status(401).json({ error: 'Unauthorized' });
+    if (!(await isAdminCaller(db, req))) return res.status(403).json({ error: 'Admin access required.' });
+  }
+
   const token = process.env.META_ACCESS_TOKEN;
-  if (!supabaseUrl || !serviceKey || !token) {
+  if (!token) {
     return res.status(500).json({
-      error: 'Missing SUPABASE_URL/VITE_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY or META_ACCESS_TOKEN'
+      error: 'META_ACCESS_TOKEN is not set in Vercel. Add the read-only Meta token, then redeploy.'
     });
   }
 
-  const db = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } });
+  const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
+  const onlyId = !cron && body.workspaceId ? String(body.workspaceId) : null;
+  if (onlyId && !UUID_RE.test(onlyId)) return res.status(400).json({ error: 'Invalid workspace.' });
 
-  const { data: workspaces, error } = await db
+  let query = db
     .from('workspaces')
     .select('id, name, meta_ad_account_id, currency, ad_account_currency, fx_rate, fx_rate_override')
     .not('meta_ad_account_id', 'is', null)
     .neq('meta_ad_account_id', '');
+  if (onlyId) query = query.eq('id', onlyId);
+  const { data: workspaces, error } = await query;
   if (error) return res.status(500).json({ error: error.message });
+  if (onlyId && !workspaces.length) {
+    return res.status(400).json({ error: 'This workspace has no Meta ad account ID yet.' });
+  }
 
   const results = [];
   for (const ws of workspaces) {
