@@ -82,3 +82,20 @@ working when that person's password or session changes.
 
 `supabase/schema.sql` creates tables, row-level security and seed data. Run it in the Supabase
 SQL editor; it is safe to re-run.
+
+## Android app
+
+The `android/` folder is an Android Studio project (Capacitor) for an installable Android app
+(`com.krescent.adpulse`). The app is a shell around the **live website**
+(`server.url` in `capacitor.config.json`): every push to `main` reaches phones the next time
+the app is opened, with no reinstall. Without internet it shows `public/offline.html`.
+
+Reinstall the APK only when the shell itself changes: app name, icon, splash screen, Capacitor
+version, or new phone features (plugins).
+
+```bash
+npm run android:open   # build, copy into android/, open Android Studio
+```
+
+In Android Studio press **Run** to install on a phone (USB debugging on) or the emulator, or
+**Build > Build App Bundle(s) / APK(s) > Build APK(s)** for an APK file to install on any phone.
