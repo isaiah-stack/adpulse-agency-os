@@ -2,6 +2,10 @@
   "appId": "com.krescent.adpulse",
   "appName": "AdPulse",
   "webDir": "dist",
+  "server": {
+    "url": "https://adpulse-agency-os-omwami.vercel.app",
+    "errorPath": "offline.html"
+  },
   "android": {
     "allowMixedContent": false
   }

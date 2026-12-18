@@ -13,7 +13,6 @@
 //      (e.g. KES) using workspaces.fx_rate_override, else a daily market rate.
 import { createClient } from '@supabase/supabase-js';
 import { timingSafeEqual } from 'node:crypto';
-import { handleCors } from './_cors.js';
 
 const GRAPH = 'https://graph.facebook.com/v21.0';
 const INSIGHT_FIELDS = 'ad_id,ad_name,spend,impressions,outbound_clicks,actions';
@@ -288,7 +287,6 @@ export async function syncWorkspace(db, ws, token) {
 }
 
 export default async function handler(req, res) {
-  if (handleCors(req, res)) return;
   if (!process.env.CRON_SECRET) {
     return res.status(500).json({ error: 'CRON_SECRET is not configured; refusing to run.' });
   }

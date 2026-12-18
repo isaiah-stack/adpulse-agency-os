@@ -85,20 +85,17 @@ SQL editor; it is safe to re-run.
 
 ## Android app
 
-The `android/` folder is an Android Studio project (Capacitor) that packages this same app
-as an installable Android app (`com.krescent.adpulse`). It uses the same login and live data
-as the website; Sync now and team invites call the live Vercel functions.
+The `android/` folder is an Android Studio project (Capacitor) for an installable Android app
+(`com.krescent.adpulse`). The app is a shell around the **live website**
+(`server.url` in `capacitor.config.json`): every push to `main` reaches phones the next time
+the app is opened, with no reinstall. Without internet it shows `public/offline.html`.
 
-Needs Android Studio (it includes the Java and Android SDK the build uses).
+Reinstall the APK only when the shell itself changes: app name, icon, splash screen, Capacitor
+version, or new phone features (plugins).
 
 ```bash
-npm run android:open   # build the web app, copy it into android/, open Android Studio
+npm run android:open   # build, copy into android/, open Android Studio
 ```
 
-In Android Studio press **Run** to install on a connected phone (USB debugging on) or the
-emulator, or use **Build > Build App Bundle(s) / APK(s) > Build APK(s)** to get an APK file
-to install on any Android phone.
-
-After changing the app, run `npm run android:sync` again (or `android:open`) so the phone app
-gets the new version. The website still updates by pushing to `main`; the phone app updates
-when you rebuild and reinstall it.
+In Android Studio press **Run** to install on a phone (USB debugging on) or the emulator, or
+**Build > Build App Bundle(s) / APK(s) > Build APK(s)** for an APK file to install on any phone.

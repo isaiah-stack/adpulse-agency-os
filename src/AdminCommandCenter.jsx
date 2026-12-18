@@ -62,7 +62,6 @@ import {
   importWorkspaces
 } from './lib/dataService';
 import { supabase } from './lib/supabase';
-import { apiUrl } from './lib/api';
 
 // Meta ad account IDs are numeric; accept a pasted "act_" prefix and spaces.
 const cleanAdAccountId = (value) => String(value || '').trim().replace(/^act_/i, '').replace(/\s+/g, '');
@@ -768,7 +767,7 @@ export default function AdminCommandCenter({ remote = false, profile = null, onS
     setSyncing(true);
     try {
       const { data } = await supabase.auth.getSession();
-      const resp = await fetch(apiUrl('/api/sync-meta'), {
+      const resp = await fetch('/api/sync-meta', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
