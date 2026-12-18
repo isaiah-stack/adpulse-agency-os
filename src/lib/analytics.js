@@ -118,10 +118,10 @@ export function computeWorkspaceAnalytics(client) {
   const actualGrossProfit = actualGrossRevenue * (gmPct / 100);
   const actualOutlayInclVat = totalCreativeSpend * (1 + vatRate / 100);
   const verifiedRoas = actualOutlayInclVat > 0 ? actualGrossRevenue / actualOutlayInclVat : 0;
-  const verifiedLtgpCac =
-    actualOutlayInclVat > 0 && actualGrossProfit > 0
-      ? actualGrossProfit / actualOutlayInclVat
-      : projectedLtgpCac;
+  // Only "verified" when built from real spend and real paid bookings; never fall back
+  // to the projection, so reports cannot present a forecast as a result.
+  const hasVerifiedRatio = actualOutlayInclVat > 0 && actualGrossProfit > 0;
+  const verifiedLtgpCac = hasVerifiedRatio ? actualGrossProfit / actualOutlayInclVat : null;
 
   // Guardrails
   const activeAdsCount = (client.creatives || []).filter((c) => c.status === 'Active').length;
@@ -212,6 +212,7 @@ export function computeWorkspaceAnalytics(client) {
     actualOutlayInclVat,
     verifiedRoas,
     verifiedLtgpCac,
+    hasVerifiedRatio,
     activeAdsCount,
     fragmentationRisk,
     staleCapiLeads,
