@@ -2920,6 +2920,87 @@ function CreativeDiagnosticsView({ client, analytics, onUpdateCreatives, showToa
           </table>
         </div>
       </div>
+
+      <DailyResultsTable client={client} />
+    </div>
+  );
+}
+
+// Day-by-day results from the Meta sync (all ads in the workspace added together).
+function DailyResultsTable({ client }) {
+  const { currency, economics } = client;
+  const vatMult = 1 + (Number(economics?.vatRate) || 0) / 100;
+  const days = useMemo(() => {
+    const byDay = new Map();
+    for (const d of client.dailyStats || []) {
+      const t = byDay.get(d.day) || { day: d.day, spend: 0, impressions: 0, clicks: 0, leads: 0 };
+      t.spend += d.spend;
+      t.impressions += d.impressions;
+      t.clicks += d.outboundClicks;
+      t.leads += d.leads;
+      byDay.set(d.day, t);
+    }
+    return [...byDay.values()].sort((a, b) => b.day.localeCompare(a.day));
+  }, [client.dailyStats]);
+
+  const total = days.reduce(
+    (s, d) => ({ spend: s.spend + d.spend, impressions: s.impressions + d.impressions, clicks: s.clicks + d.clicks, leads: s.leads + d.leads }),
+    { spend: 0, impressions: 0, clicks: 0, leads: 0 }
+  );
+  const cpi = (spend, leads) => (leads > 0 ? formatMoney((spend * vatMult) / leads, currency) : '-');
+  const dayLabel = (iso) =>
+    new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+
+  return (
+    <div className="card-surface rounded-xl overflow-hidden">
+      <div className="px-5 py-4 border-b border-[#F1F5F9]">
+        <h3 className="text-sm font-semibold text-[#0F172A]">Daily Results</h3>
+        <p className="text-xs text-[#64748B]">
+          One row per day, from Meta (all ads added together). Spend excludes VAT; cost per inquiry includes {economics?.vatRate ?? 16}% VAT.
+        </p>
+      </div>
+      {days.length === 0 ? (
+        <p className="px-5 py-8 text-center text-xs text-[#64748B]">
+          No daily results yet. They appear after the next Meta sync.
+        </p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="bg-[#F7F8FA] border-b border-[#E5E7EB] text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
+                <th className="py-3 px-4">Date</th>
+                <th className="py-3 px-2 text-right">Spend</th>
+                <th className="py-3 px-2 text-right">Impr.</th>
+                <th className="py-3 px-2 text-right">Clicks</th>
+                <th className="py-3 px-2 text-right">Inquiries</th>
+                <th className="py-3 px-4 text-right">Cost / Inquiry</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#F1F5F9] text-xs font-mono tabular-nums text-[#0F172A]">
+              {days.map((d) => (
+                <tr key={d.day} className="hover:bg-[#F7F8FA]">
+                  <td className="py-2.5 px-4 font-sans">{dayLabel(d.day)}</td>
+                  <td className="py-2.5 px-2 text-right">{formatMoney(d.spend, currency, 2)}</td>
+                  <td className="py-2.5 px-2 text-right">{d.impressions.toLocaleString()}</td>
+                  <td className="py-2.5 px-2 text-right">{d.clicks.toLocaleString()}</td>
+                  <td className="py-2.5 px-2 text-right">{d.leads}</td>
+                  <td className="py-2.5 px-4 text-right">{cpi(d.spend, d.leads)}</td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr className="bg-[#F7F8FA] border-t border-[#E5E7EB] text-xs font-semibold font-mono tabular-nums text-[#0F172A]">
+                <td className="py-2.5 px-4 font-sans">Total ({days.length} days)</td>
+                <td className="py-2.5 px-2 text-right">{formatMoney(total.spend, currency, 2)}</td>
+                <td className="py-2.5 px-2 text-right">{total.impressions.toLocaleString()}</td>
+                <td className="py-2.5 px-2 text-right">{total.clicks.toLocaleString()}</td>
+                <td className="py-2.5 px-2 text-right">{total.leads}</td>
+                <td className="py-2.5 px-4 text-right">{cpi(total.spend, total.leads)}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      )}
     </div>
   );
 }

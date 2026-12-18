@@ -7,14 +7,16 @@
 //   3. Matches ads to existing ad_creatives rows (by meta_ad_id, else claims a manually
 //      created row with the same asset code) so nothing is duplicated, then writes them.
 //      Synced ads with no delivery in the window are zeroed instead of keeping old figures.
-//   4. Computes spend since the first M-Pesa top-up for an accurate prepaid balance.
-//   5. Converts spend from the ad account's currency (e.g. USD) into the workspace currency
+//   4. Saves day-by-day results per ad (ad_daily_insights) for the last DAILY_DAYS days.
+//   5. Computes spend since the first M-Pesa top-up for an accurate prepaid balance.
+//   6. Converts spend from the ad account's currency (e.g. USD) into the workspace currency
 //      (e.g. KES) using workspaces.fx_rate_override, else a daily market rate.
 import { createClient } from '@supabase/supabase-js';
 import { timingSafeEqual } from 'node:crypto';
 
 const GRAPH = 'https://graph.facebook.com/v21.0';
 const INSIGHT_FIELDS = 'ad_id,ad_name,spend,impressions,outbound_clicks,actions';
+const DAILY_DAYS = 37; // daily rows re-fetched each run (Meta can revise recent days)
 // Click-to-WhatsApp inquiries first, then classic lead events.
 const LEAD_ACTION_TYPES = [
   'onsite_conversion.messaging_conversation_started_7d',
@@ -132,8 +134,22 @@ export async function syncWorkspace(db, ws, token) {
   const fx = await resolveFxRate(ws, accountCurrency, workspaceCurrency);
   const toWs = (amount) => round2((Number(amount) || 0) * fx.rate);
 
-  const [insights, ads, existingRes, firstTopupRes] = await Promise.all([
+  // Day-by-day window: the last DAILY_DAYS days up to and including today (account time zone).
+  const dailyUntil = now.slice(0, 10);
+  const dailySince = new Date(Date.now() - (DAILY_DAYS - 1) * 86400000).toISOString().slice(0, 10);
+
+  const [insights, daily, ads, existingRes, firstTopupRes] = await Promise.all([
     graphGetAll(`${act}/insights`, { level: 'ad', date_preset: 'last_30d', fields: INSIGHT_FIELDS }, token),
+    graphGetAll(
+      `${act}/insights`,
+      {
+        level: 'ad',
+        time_increment: '1',
+        time_range: JSON.stringify({ since: dailySince, until: dailyUntil }),
+        fields: INSIGHT_FIELDS
+      },
+      token
+    ),
     graphGetAll(`${act}/ads`, { fields: 'id,name,effective_status,created_time' }, token),
     db.from('ad_creatives').select('id, meta_ad_id, asset_code, name').eq('workspace_id', ws.id),
     db
@@ -183,8 +199,9 @@ export async function syncWorkspace(db, ws, token) {
     if (!row) {
       // Claim a manually created creative for the same asset instead of duplicating it.
       const code = assetCodeFrom(name);
+      const key = String(name || '').trim().toLowerCase();
       const idx = unclaimed.findIndex(
-        (r) => (code && r.asset_code === code) || (name && r.name === name)
+        (r) => (code && r.asset_code === code) || (key && String(r.name || '').trim().toLowerCase() === key)
       );
       if (idx >= 0) row = unclaimed.splice(idx, 1)[0];
     }
@@ -205,6 +222,32 @@ export async function syncWorkspace(db, ws, token) {
       .from('ad_creatives')
       .upsert(inserts, { onConflict: 'workspace_id,meta_ad_id' });
     if (error) throw error;
+  }
+
+  // Daily history. Kept separate so a missing table (migration not yet run) never blocks
+  // the main sync; the error is reported in the response instead.
+  let dailySaved = 0;
+  let dailyError = null;
+  const dailyRows = daily
+    .filter((r) => r.ad_id && r.date_start)
+    .map((r) => ({
+      workspace_id: ws.id,
+      meta_ad_id: r.ad_id,
+      day: r.date_start,
+      ad_name: r.ad_name || null,
+      spend: toWs(r.spend),
+      impressions: Number(r.impressions) || 0,
+      three_sec_views: sumAction(r.actions, 'video_view'),
+      outbound_clicks: sumAction(r.outbound_clicks, 'outbound_click'),
+      leads: leadsFrom(r.actions),
+      updated_at: now
+    }));
+  if (dailyRows.length) {
+    const { error } = await db
+      .from('ad_daily_insights')
+      .upsert(dailyRows, { onConflict: 'workspace_id,meta_ad_id,day' });
+    if (error) dailyError = error.message;
+    else dailySaved = dailyRows.length;
   }
 
   // Spend since the first top-up, for the prepaid M-Pesa balance.
@@ -234,6 +277,8 @@ export async function syncWorkspace(db, ws, token) {
   return {
     updated: updates.length,
     inserted: inserts.length,
+    dailyRows: dailySaved,
+    ...(dailyError ? { dailyError } : {}),
     prepaidSpend: wsPatch.prepaid_spend,
     currency: { account: accountCurrency, workspace: workspaceCurrency, rate: fx.rate, source: fx.source }
   };

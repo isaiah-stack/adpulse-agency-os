@@ -20,7 +20,7 @@ const STATUS_TO_DB = { 'New Inquiry': 'New' };
 // Row -> app object
 // ---------------------------------------------------------------------------
 
-function workspaceFromRows(ws, creatives = [], leads = [], topups = []) {
+function workspaceFromRows(ws, creatives = [], leads = [], topups = [], daily = []) {
   const ops = ws.ops_state || {};
   const extra = ops.economicsExtra || {};
   const aov = num(ws.aov);
@@ -91,6 +91,17 @@ function workspaceFromRows(ws, creatives = [], leads = [], topups = []) {
       stage: STATUS_TO_UI[l.status] || l.status || 'New Inquiry',
       depositPaid: num(l.deposit_amount),
       capiExported: Boolean(l.capi_exported)
+    })),
+    // Day-by-day Meta results (read-only, written by the sync), newest first.
+    dailyStats: daily.map((d) => ({
+      day: String(d.day || '').slice(0, 10),
+      metaAdId: d.meta_ad_id,
+      adName: d.ad_name || '',
+      spend: num(d.spend),
+      impressions: num(d.impressions),
+      threeSecPlays: num(d.three_sec_views),
+      outboundClicks: num(d.outbound_clicks),
+      leads: num(d.leads)
     })),
     qaChecklist: ops.qaChecklist || {},
     sprintChecklist: ops.sprintChecklist || {},
@@ -197,16 +208,27 @@ async function fetchChildren(table, order, workspaceId) {
   return unwrap(await q);
 }
 
+// Optional history: an empty list (not an error) if the table has not been created yet.
+async function fetchDaily(workspaceId) {
+  try {
+    return await fetchChildren('ad_daily_insights', 'day', workspaceId);
+  } catch (err) {
+    console.warn('Daily results unavailable:', err?.message || err);
+    return [];
+  }
+}
+
 async function loadBundles(workspacesPromise, workspaceId) {
-  const [workspaces, creatives, leads, topups] = await Promise.all([
+  const [workspaces, creatives, leads, topups, daily] = await Promise.all([
     workspacesPromise,
     fetchChildren('ad_creatives', 'launched_at', workspaceId),
     fetchChildren('leads', 'created_at', workspaceId),
-    fetchChildren('mpesa_topups', 'created_at', workspaceId)
+    fetchChildren('mpesa_topups', 'created_at', workspaceId),
+    fetchDaily(workspaceId)
   ]);
   const by = (rows, id) => rows.filter((r) => r.workspace_id === id);
   return workspaces.map((ws) =>
-    workspaceFromRows(ws, by(creatives, ws.id), by(leads, ws.id), by(topups, ws.id))
+    workspaceFromRows(ws, by(creatives, ws.id), by(leads, ws.id), by(topups, ws.id), by(daily, ws.id))
   );
 }
 
