@@ -1,0 +1,8 @@
+{
+  "appId": "com.krescent.adpulse",
+  "appName": "AdPulse",
+  "webDir": "dist",
+  "android": {
+    "allowMixedContent": false
+  }
+}

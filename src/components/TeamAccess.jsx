@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { UserPlus, KeyRound, Trash2, RefreshCw } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import { apiUrl } from '../lib/api';
 import StatusBadge from './StatusBadge';
 
 async function callAdminApi(payload) {
   const { data } = await supabase.auth.getSession();
-  const resp = await fetch('/api/admin-users', {
+  const resp = await fetch(apiUrl('/api/admin-users'), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">AdPulse</string>
+    <string name="title_activity_main">AdPulse</string>
+    <string name="package_name">com.krescent.adpulse</string>
+    <string name="custom_url_scheme">com.krescent.adpulse</string>
+</resources>

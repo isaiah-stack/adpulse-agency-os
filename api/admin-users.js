@@ -7,6 +7,7 @@
 //   { "action": "invite", "email", "fullName", "role": "admin"|"client", "workspaceId" }
 //   { "action": "delete", "userId" }
 import { createClient } from '@supabase/supabase-js';
+import { handleCors, isAppOrigin } from './_cors.js';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -29,6 +30,7 @@ async function requireAdmin(db, req) {
 }
 
 export default async function handler(req, res) {
+  if (handleCors(req, res)) return;
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
     return res.status(405).json({ error: 'Method not allowed' });
@@ -52,7 +54,9 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: 'Client users must be linked to a workspace.' });
     }
 
-    const origin = req.headers.origin || (req.headers.host ? `https://${req.headers.host}` : undefined);
+    // Invites from the Android app must still link to the website, not the phone's localhost.
+    const hostOrigin = req.headers.host ? `https://${req.headers.host}` : undefined;
+    const origin = isAppOrigin(req.headers.origin) ? hostOrigin : req.headers.origin || hostOrigin;
     const { data, error } = await db.auth.admin.inviteUserByEmail(email, {
       data: { full_name: fullName },
       redirectTo: origin

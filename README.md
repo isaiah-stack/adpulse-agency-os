@@ -82,3 +82,23 @@ working when that person's password or session changes.
 
 `supabase/schema.sql` creates tables, row-level security and seed data. Run it in the Supabase
 SQL editor; it is safe to re-run.
+
+## Android app
+
+The `android/` folder is an Android Studio project (Capacitor) that packages this same app
+as an installable Android app (`com.krescent.adpulse`). It uses the same login and live data
+as the website; Sync now and team invites call the live Vercel functions.
+
+Needs Android Studio (it includes the Java and Android SDK the build uses).
+
+```bash
+npm run android:open   # build the web app, copy it into android/, open Android Studio
+```
+
+In Android Studio press **Run** to install on a connected phone (USB debugging on) or the
+emulator, or use **Build > Build App Bundle(s) / APK(s) > Build APK(s)** to get an APK file
+to install on any Android phone.
+
+After changing the app, run `npm run android:sync` again (or `android:open`) so the phone app
+gets the new version. The website still updates by pushing to `main`; the phone app updates
+when you rebuild and reinstall it.
