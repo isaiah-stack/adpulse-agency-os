@@ -1,16 +1,84 @@
-# React + Vite
+# AdPulse Agency OS
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Agency dashboard for paid-ads clients: unit economics, M-Pesa prepaid balance (16% VAT),
+creative diagnostics, WhatsApp CRM and client reports.
 
-Currently, two official plugins are available:
+- **Live:** https://adpulse-agency-os-omwami.vercel.app/
+- **Stack:** React + Vite + Tailwind (front end), Supabase (auth + database), Vercel (hosting,
+  serverless functions in `api/`, daily cron).
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Run it locally
 
-## React Compiler
+Requires Node.js 20+ and Git.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+```bash
+git clone https://github.com/isaiah-stack/adpulse-agency-os.git
+cd adpulse-agency-os
+npm install
+```
 
-## Expanding the Oxlint configuration
+Create `.env.local` (never committed) with the **public** Supabase values; the live site sends
+the same ones to every browser:
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+```bash
+VITE_SUPABASE_URL=https://<project-ref>.supabase.co
+VITE_SUPABASE_ANON_KEY=<publishable / anon key>
+```
+
+Then:
+
+```bash
+npm run dev        # http://localhost:5173 — sign in with your normal AdPulse login
+```
+
+Without `.env.local` the app runs in **local demo mode** (sample data stored in the browser).
+
+In development, `/api/*` requests (Sync now, team invites) are forwarded to the live Vercel
+functions, so they act on the live data. Set `VITE_API_PROXY_TARGET` in `.env.local` to point
+them elsewhere, for example `http://localhost:3000` when running `vercel dev`.
+
+Checks before pushing:
+
+```bash
+npm run lint
+npm run build
+```
+
+## Publishing
+
+Vercel deploys automatically:
+
+- push a **branch** → preview deployment
+- merge into **main** → production (live site)
+
+Work on a branch, check the preview, then merge.
+
+## Server settings (Vercel → Settings → Environment Variables)
+
+| Name | What it is |
+|---|---|
+| `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` | Public Supabase values (also used by the browser) |
+| `SUPABASE_SERVICE_ROLE_KEY` | Server-only admin key — never expose or prefix with `VITE_` |
+| `META_ACCESS_TOKEN` | Read-only Meta system-user token (`ads_read`, View performance) |
+| `CRON_SECRET` | Random string; protects `/api/sync-meta` (`openssl rand -hex 32`) |
+
+After changing any of these, redeploy.
+
+## Meta sync
+
+`api/sync-meta.js` runs daily at 03:00 UTC (06:00 Nairobi) via Vercel Cron, and on demand from
+the **Sync now** button (admins only). It reads the last 30 days of ad-level insights for each
+workspace's Meta ad account and updates spend, impressions, outbound clicks, 3-second views and
+leads (WhatsApp conversations), plus prepaid spend since the first top-up.
+
+Each workspace's ad account ID is edited by clicking the **ACT …** badge in the top bar.
+
+The token must come from a **system user** in the Business portfolio that owns the ad account
+(Business settings → Users → System users; requires full control of the portfolio), with only
+`ads_read` and **View performance** on the ad account. Tokens tied to a personal login stop
+working when that person's password or session changes.
+
+## Database
+
+`supabase/schema.sql` creates tables, row-level security and seed data. Run it in the Supabase
+SQL editor; it is safe to re-run.
